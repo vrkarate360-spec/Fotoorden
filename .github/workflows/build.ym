@@ -1,0 +1,17 @@
+name: Compilar FotoOrden
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Si el proyecto se subió como .zip, se descomprime aquí
+      - name: Preparar
