@@ -1,0 +1,64 @@
+name: Compilar FotoOrden
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Si el proyecto se subió como .zip, se descomprime aquí
+      - name: Preparar proyecto
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter *.zip -File | Select-Object -First 1
+          if ($zip) { Expand-Archive -Path $zip.FullName -DestinationPath _zip -Force }
+          $main = Get-ChildItem -Path . -Recurse -Filter main.py | Where-Object { $_.FullName -match '[\\/]fotoorden[\\/]main\.py$' } | Select-Object -First 1
+          if (-not $main) { throw 'No encuentro fotoorden/main.py' }
+          $proj = Split-Path (Split-Path $main.FullName -Parent) -Parent
+          "PROJ=$proj" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Proyecto en $proj"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependencias
+        shell: pwsh
+        run: |
+          cd $env:PROJ
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Crear programa (PyInstaller)
+        shell: pwsh
+        run: |
+          cd $env:PROJ
+          pyinstaller --noconfirm --clean --windowed --name FotoOrden --icon icon.ico `
+            --add-data "fotoorden/ui;ui" --paths fotoorden fotoorden/main.py
+
+      - name: Crear instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          cd $env:PROJ
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+            $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+          iscc /DMyVersion=1.0.${{ github.run_number }} installer.iss
+          Copy-Item salida\FotoOrden-Instalador.exe "$env:GITHUB_WORKSPACE\FotoOrden-Instalador.exe"
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: FotoOrden 1.0.${{ github.run_number }}
+          body: Descarga FotoOrden-Instalador.exe y ábrelo para instalar FotoOrden en Windows.
+          files: FotoOrden-Instalador.exe
+          make_latest: true
